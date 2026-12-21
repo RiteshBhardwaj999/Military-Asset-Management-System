@@ -1,0 +1,14 @@
+# Backend image only needs the Maven wrapper, pom.xml and src/
+.git
+.gitignore
+.idea
+.vscode
+.claude
+target
+frontend
+*.md
+.env
+.env.*
+docker-compose*.yml
+Dockerfile
+.dockerignore

@@ -10,6 +10,7 @@ const NAV = [
   { to: '/transfers', label: 'Transfers', icon: 'transfer', module: 'transfers' },
   { to: '/assignments', label: 'Assignments & Expenditures', icon: 'assign', module: 'assignments' },
   { to: '/admin/users', label: 'Users', icon: 'users', module: 'admin', section: 'Administration' },
+  { to: '/admin/reference', label: 'Bases & Equipment', icon: 'layers', module: 'admin' },
   { to: '/admin/audit', label: 'Audit Log', icon: 'audit', module: 'admin' },
 ];
 

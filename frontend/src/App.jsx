@@ -7,6 +7,7 @@ import Purchases from './pages/Purchases';
 import Transfers from './pages/Transfers';
 import Assignments from './pages/Assignments';
 import Users from './pages/Users';
+import ReferenceData from './pages/ReferenceData';
 import AuditLogs from './pages/AuditLogs';
 
 function Guard({ module, children }) {
@@ -32,6 +33,7 @@ export default function App() {
         <Route path="/transfers" element={<Guard module="transfers"><Transfers /></Guard>} />
         <Route path="/assignments" element={<Guard module="assignments"><Assignments /></Guard>} />
         <Route path="/admin/users" element={<Guard module="admin"><Users /></Guard>} />
+        <Route path="/admin/reference" element={<Guard module="admin"><ReferenceData /></Guard>} />
         <Route path="/admin/audit" element={<Guard module="admin"><AuditLogs /></Guard>} />
       </Route>
       <Route path="*" element={<Navigate to={user ? homeFor(user) : '/login'} replace />} />

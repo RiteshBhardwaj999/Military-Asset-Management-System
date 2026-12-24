@@ -15,6 +15,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -126,10 +127,29 @@ class MilitaryAssetManagementSystemApplicationTests {
 
         mvc.perform(post("/api/purchases").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
                 .content(purchaseJson(charlie, radio, 40))).andExpect(status().isCreated());
-        mvc.perform(post("/api/transfers").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+        MvcResult trCreated = mvc.perform(post("/api/transfers").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"fromBaseId":%d,"toBaseId":%d,"equipmentTypeId":%d,"quantity":10,"transferDate":"%s"}
-                        """.formatted(charlie, bravo, radio, today))).andExpect(status().isCreated());
+                        """.formatted(charlie, bravo, radio, today)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REQUESTED"))
+                .andReturn();
+        long transferId = ((Number) JsonPath.read(trCreated.getResponse().getContentAsString(), "$.id")).longValue();
+        long bravoBeforeReceive = available(token, bravo, radio);
+
+        // approve -> stock leaves source base (in transit), destination not credited yet
+        mvc.perform(post("/api/transfers/" + transferId + "/approve").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"date\":\"%s\"}".formatted(today)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertThat(available(token, bravo, radio)).isEqualTo(bravoBeforeReceive);
+
+        // receive -> destination is credited
+        mvc.perform(post("/api/transfers/" + transferId + "/receive").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"date\":\"%s\"}".formatted(today)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RECEIVED"));
+        assertThat(available(token, bravo, radio)).isEqualTo(bravoBeforeReceive + 10);
         mvc.perform(post("/api/assignments").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
                 .content("""
                         {"baseId":%d,"equipmentTypeId":%d,"quantity":3,"personnelName":"Test Soldier",
@@ -182,6 +202,176 @@ class MilitaryAssetManagementSystemApplicationTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.quantity").exists())
                 .andExpect(jsonPath("$.errors.baseId").exists());
+    }
+
+    // ------------------------------------------------------------------ password change & revocation
+
+    @Test
+    void changePasswordValidatesUpdatesAndRevokesOldToken() throws Exception {
+        String adminToken = admin();
+        long alpha = baseId(adminToken, "ALPHA");
+
+        mvc.perform(post("/api/users").header("Authorization", adminToken).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"pw.tester","password":"OldPassword@1","fullName":"PW Tester",
+                                 "role":"LOGISTICS_OFFICER","baseId":%d}
+                                """.formatted(alpha)))
+                .andExpect(status().isCreated());
+
+        String oldToken = login("pw.tester", "OldPassword@1");
+
+        // wrong current password
+        mvc.perform(post("/api/auth/change-password").header("Authorization", oldToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"Wrong@123\",\"newPassword\":\"NewPassword@1\"}"))
+                .andExpect(status().isBadRequest());
+
+        // reusing current password
+        mvc.perform(post("/api/auth/change-password").header("Authorization", oldToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"OldPassword@1\",\"newPassword\":\"OldPassword@1\"}"))
+                .andExpect(status().isBadRequest());
+
+        // valid password change returns a fresh token
+        MvcResult changeRes = mvc.perform(post("/api/auth/change-password").header("Authorization", oldToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"OldPassword@1\",\"newPassword\":\"NewPassword@1\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andReturn();
+        String newToken = "Bearer " + JsonPath.read(changeRes.getResponse().getContentAsString(), "$.token");
+
+        // old token is revoked immediately; new token works
+        mvc.perform(get("/api/auth/me").header("Authorization", oldToken)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/me").header("Authorization", newToken)).andExpect(status().isOk());
+
+        // old password no longer logs in; new password does
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"pw.tester\",\"password\":\"OldPassword@1\"}"))
+                .andExpect(status().isUnauthorized());
+        login("pw.tester", "NewPassword@1");
+    }
+
+    @Test
+    void deactivatedUserTokenIsImmediatelyRevoked() throws Exception {
+        String adminToken = admin();
+        long alpha = baseId(adminToken, "ALPHA");
+
+        MvcResult created = mvc.perform(post("/api/users").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"username":"revoke.tester","password":"Password@1","fullName":"Revoke Tester",
+                                 "role":"LOGISTICS_OFFICER","baseId":%d}
+                                """.formatted(alpha)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long userId = ((Number) JsonPath.read(created.getResponse().getContentAsString(), "$.id")).longValue();
+
+        String userToken = login("revoke.tester", "Password@1");
+        mvc.perform(get("/api/auth/me").header("Authorization", userToken)).andExpect(status().isOk());
+
+        mvc.perform(patch("/api/users/" + userId + "/status").header("Authorization", adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"active\":false}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/auth/me").header("Authorization", userToken)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void assignmentCanBeReturnedOnce() throws Exception {
+        String token = admin();
+        long charlie = baseId(token, "CHARLIE");
+        long radio = equipmentId(token, "Field Radio");
+        String today = LocalDate.now().toString();
+
+        MvcResult created = mvc.perform(post("/api/assignments").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"baseId":%d,"equipmentTypeId":%d,"quantity":1,"personnelName":"Return Test",
+                                 "personnelId":"R-1","assignedDate":"%s"}
+                                """.formatted(charlie, radio, today)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long assignmentId = ((Number) JsonPath.read(created.getResponse().getContentAsString(), "$.id")).longValue();
+
+        mvc.perform(post("/api/assignments/" + assignmentId + "/return").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"returnedDate\":\"%s\"}".formatted(today)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RETURNED"));
+
+        mvc.perform(post("/api/assignments/" + assignmentId + "/return").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"returnedDate\":\"%s\"}".formatted(today)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void transferWorkflowEnforcesRolesAndSupportsRejectAndCancel() throws Exception {
+        String adminToken = admin();
+        String logAlpha = login("logistics.alpha", "Logistics@123");
+        String cmdAlpha = login("commander.alpha", "Commander@123");
+        String logBravo = login("logistics.bravo", "Logistics@123");
+        long alpha = baseId(adminToken, "ALPHA");
+        long bravo = baseId(adminToken, "BRAVO");
+        long rifle = equipmentId(adminToken, "Assault Rifle 5.56mm");
+        String today = LocalDate.now().toString();
+
+        // ensure alpha has stock
+        mvc.perform(post("/api/purchases").header("Authorization", adminToken).contentType(MediaType.APPLICATION_JSON)
+                .content(purchaseJson(alpha, rifle, 20))).andExpect(status().isCreated());
+        long alphaBefore = available(adminToken, alpha, rifle);
+
+        // logistics officer requests a transfer
+        MvcResult r1 = mvc.perform(post("/api/transfers").header("Authorization", logAlpha).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"fromBaseId":%d,"toBaseId":%d,"equipmentTypeId":%d,"quantity":5,"transferDate":"%s"}
+                                """.formatted(alpha, bravo, rifle, today)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("REQUESTED"))
+                .andReturn();
+        long id1 = ((Number) JsonPath.read(r1.getResponse().getContentAsString(), "$.id")).longValue();
+
+        // logistics officer cannot approve
+        mvc.perform(post("/api/transfers/" + id1 + "/approve").header("Authorization", logAlpha))
+                .andExpect(status().isForbidden());
+
+        // source commander approves -> deducted from alpha
+        mvc.perform(post("/api/transfers/" + id1 + "/approve").header("Authorization", cmdAlpha))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+        assertThat(available(adminToken, alpha, rifle)).isEqualTo(alphaBefore - 5);
+
+        // source commander cannot receive their own outgoing transfer
+        mvc.perform(post("/api/transfers/" + id1 + "/receive").header("Authorization", cmdAlpha))
+                .andExpect(status().isForbidden());
+
+        // cancelling an approved transfer restores stock to alpha
+        mvc.perform(post("/api/transfers/" + id1 + "/cancel").header("Authorization", cmdAlpha)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Cancelled in transit\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+        assertThat(available(adminToken, alpha, rifle)).isEqualTo(alphaBefore);
+
+        // request a second transfer and reject it
+        MvcResult r2 = mvc.perform(post("/api/transfers").header("Authorization", logAlpha).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"fromBaseId":%d,"toBaseId":%d,"equipmentTypeId":%d,"quantity":3,"transferDate":"%s"}
+                                """.formatted(alpha, bravo, rifle, today)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long id2 = ((Number) JsonPath.read(r2.getResponse().getContentAsString(), "$.id")).longValue();
+
+        mvc.perform(post("/api/transfers/" + id2 + "/reject").header("Authorization", cmdAlpha)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Insufficient crew\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+        assertThat(available(adminToken, alpha, rifle)).isEqualTo(alphaBefore);
+
+        // destination logistics cannot receive a rejected transfer
+        mvc.perform(post("/api/transfers/" + id2 + "/receive").header("Authorization", logBravo))
+                .andExpect(status().isConflict());
     }
 
     // ------------------------------------------------------------------ audit

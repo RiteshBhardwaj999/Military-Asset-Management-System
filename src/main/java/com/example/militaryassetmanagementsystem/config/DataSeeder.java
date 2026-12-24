@@ -138,8 +138,11 @@ public class DataSeeder implements ApplicationRunner {
                 } else if (action <= 4 && available > 4) { // transfer
                     Base to = baseList.get((baseList.indexOf(b) + 1 + rnd.nextInt(baseList.size() - 1)) % baseList.size());
                     int qty = (int) Math.max(1, available * (0.03 + rnd.nextDouble() * 0.07));
-                    transfers.save(new Transfer(b, to, e, qty, day, "TR-%05d".formatted(seq++),
-                            "Operational redistribution", admin));
+                    Transfer t = new Transfer(b, to, e, qty, day, "TR-%05d".formatted(seq++),
+                            "Operational redistribution", admin);
+                    t.approve(admin, day);
+                    t.markReceived(admin, day);
+                    transfers.save(t);
                     stock.merge(key(b, e), (long) -qty, Long::sum);
                     stock.merge(key(to, e), (long) qty, Long::sum);
                 } else if (action <= 7 && e.getCategory() != EquipmentCategory.AMMUNITION && available > 2) { // assignment

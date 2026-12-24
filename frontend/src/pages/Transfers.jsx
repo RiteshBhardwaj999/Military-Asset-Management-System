@@ -10,21 +10,55 @@ import Icon from '../components/Icons';
 import { BaseSelect, EquipmentSelect, Field, StockHint, useForm } from '../components/Form';
 import { useToast } from '../components/Toast';
 
+const STATUS_LABELS = {
+  REQUESTED: 'Requested',
+  APPROVED: 'Approved',
+  RECEIVED: 'Received',
+  REJECTED: 'Rejected',
+  CANCELLED: 'Cancelled',
+};
+
 export default function Transfers() {
   const { user, isAdmin } = useAuth();
+  const toast = useToast();
   const [filters, setFilters] = useState({
-    startDate: daysAgo(90), endDate: isoDate(), baseId: '', equipmentTypeId: '', direction: 'ALL',
+    startDate: daysAgo(90), endDate: isoDate(), baseId: '', equipmentTypeId: '', direction: 'ALL', status: '',
   });
   const [creating, setCreating] = useState(false);
+  const [reasonAction, setReasonAction] = useState(null); // { transfer, type: 'reject' | 'cancel' }
   const { data, loading, error, reload } = useAsync(() => api.get('/api/transfers', filters), [filters]);
   const myBase = isAdmin ? Number(filters.baseId) || null : user.baseId;
+
+  const canApprove = (r) =>
+    r.status === 'REQUESTED' && (isAdmin || (user.role === 'BASE_COMMANDER' && r.fromBaseId === user.baseId));
+  const canReceive = (r) =>
+    r.status === 'APPROVED' && (isAdmin || r.toBaseId === user.baseId);
+  const canCancel = (r) => {
+    if (r.status === 'REQUESTED') {
+      return isAdmin || r.createdBy === user.username || (user.role === 'BASE_COMMANDER' && r.fromBaseId === user.baseId);
+    }
+    if (r.status === 'APPROVED') {
+      return isAdmin || (user.role === 'BASE_COMMANDER' && r.fromBaseId === user.baseId);
+    }
+    return false;
+  };
+
+  async function runAction(r, action, body, successMsg) {
+    try {
+      await api.post(`/api/transfers/${r.id}/${action}`, body);
+      toast(successMsg);
+      reload();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
 
   return (
     <div className="page">
       <div className="page-actions">
-        <p className="muted">Move assets between bases. Every transfer is time-stamped and kept in the history.</p>
+        <p className="muted">Request, approve, and receive asset transfers between bases.</p>
         <button className="btn btn-primary" onClick={() => setCreating(true)}>
-          <Icon name="plus" /> New transfer
+          <Icon name="plus" /> Request transfer
         </button>
       </div>
 
@@ -36,6 +70,13 @@ export default function Transfers() {
             <option value="ALL">In &amp; out</option>
             <option value="IN">Incoming</option>
             <option value="OUT">Outgoing</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Status</span>
+          <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+            <option value="">All statuses</option>
+            {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
       </Filters>
@@ -64,9 +105,51 @@ export default function Transfers() {
               <div><div className="strong">{r.equipmentName}</div><span className={`tag tag-${r.category.toLowerCase()}`}>{CATEGORY_LABELS[r.category]}</span></div>
             ) },
             { key: 'quantity', label: 'Qty', align: 'right', render: (r) => `${fmtNum(r.quantity)} ${r.unit}` },
+            { key: 'status', label: 'Status', render: (r) => (
+              <div>
+                <span className={`pill pill-${r.status.toLowerCase()}`}>{STATUS_LABELS[r.status]}</span>
+                {r.rejectionReason && <div className="muted" style={{ fontSize: 11.5, marginTop: 2 }}>{r.rejectionReason}</div>}
+              </div>
+            ) },
             { key: 'referenceNo', label: 'Ref', className: 'nowrap' },
             { key: 'createdAt', label: 'Logged', render: (r) => (
               <div><div>{fmtDateTime(r.createdAt)}</div><small className="muted">by {r.createdBy}</small></div>
+            ) },
+            { key: 'actions', label: '', render: (r) => (
+              <div className="row-actions">
+                {canApprove(r) && (
+                  <>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      onClick={() => runAction(r, 'approve', { date: isoDate() }, `Approved transfer #${r.id}`)}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setReasonAction({ transfer: r, type: 'reject' })}
+                    >
+                      Reject
+                    </button>
+                  </>
+                )}
+                {canReceive(r) && (
+                  <button
+                    className="btn btn-sm btn-primary"
+                    onClick={() => runAction(r, 'receive', { date: isoDate() }, `Marked transfer #${r.id} received`)}
+                  >
+                    Receive
+                  </button>
+                )}
+                {canCancel(r) && (
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => setReasonAction({ transfer: r, type: 'cancel' })}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             ) },
           ]}
         />
@@ -81,7 +164,56 @@ export default function Transfers() {
           }}
         />
       )}
+
+      {reasonAction && (
+        <ReasonModal
+          title={reasonAction.type === 'reject' ? 'Reject transfer' : 'Cancel transfer'}
+          subtitle={`Transfer #${reasonAction.transfer.id}: ${reasonAction.transfer.quantity} × ${reasonAction.transfer.equipmentName}`}
+          confirmLabel={reasonAction.type === 'reject' ? 'Reject transfer' : 'Cancel transfer'}
+          onClose={() => setReasonAction(null)}
+          onConfirm={async (reason) => {
+            await runAction(
+              reasonAction.transfer,
+              reasonAction.type,
+              { reason },
+              reasonAction.type === 'reject'
+                ? `Rejected transfer #${reasonAction.transfer.id}`
+                : `Cancelled transfer #${reasonAction.transfer.id}`,
+            );
+            setReasonAction(null);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function ReasonModal({ title, subtitle, confirmLabel, onClose, onConfirm }) {
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  return (
+    <Modal title={title} subtitle={subtitle} onClose={onClose}>
+      <form className="form-grid" onSubmit={async (e) => {
+        e.preventDefault();
+        setSubmitting(true);
+        try {
+          await onConfirm(reason);
+        } finally {
+          setSubmitting(false);
+        }
+      }}>
+        <Field label="Reason (optional)" wide>
+          <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoFocus />
+        </Field>
+        <div className="form-actions field-wide">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Back</button>
+          <button className="btn btn-primary" disabled={submitting}>
+            {submitting ? <span className="spinner sm" /> : confirmLabel}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -115,7 +247,7 @@ function TransferForm({ onClose, onSaved }) {
       }),
       {
         onSuccess: (t) => {
-          toast(`Transferred ${t.quantity} × ${t.equipmentName}: ${t.fromBaseName} → ${t.toBaseName}`);
+          toast(`Requested transfer of ${t.quantity} × ${t.equipmentName}: ${t.fromBaseName} → ${t.toBaseName}`);
           onSaved();
         },
         onError: (err) => setFormError(err.message),
@@ -124,7 +256,7 @@ function TransferForm({ onClose, onSaved }) {
   };
 
   return (
-    <Modal title="New transfer" subtitle="Stock leaves the source base and arrives at the destination" onClose={onClose}>
+    <Modal title="Request transfer" subtitle="Stock is deducted on approval and credited when received" onClose={onClose}>
       <form className="form-grid" onSubmit={onSubmit}>
         <Field label="From base" error={errors.fromBaseId}>
           <BaseSelect value={values.fromBaseId} onChange={set('fromBaseId')} />
@@ -138,7 +270,7 @@ function TransferForm({ onClose, onSaved }) {
         <Field label={`Quantity${unit ? ` (${unit})` : ''}`} error={errors.quantity}>
           <input type="number" min="1" max={available ?? undefined} value={values.quantity} onChange={set('quantity')} required />
         </Field>
-        <Field label="Transfer date" error={errors.transferDate}>
+        <Field label="Request date" error={errors.transferDate}>
           <input type="date" max={isoDate()} value={values.transferDate} onChange={set('transferDate')} required />
         </Field>
         <Field label="Reference no." error={errors.referenceNo}>
@@ -151,7 +283,7 @@ function TransferForm({ onClose, onSaved }) {
         <div className="form-actions field-wide">
           <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" disabled={submitting || available === 0}>
-            {submitting ? <span className="spinner sm" /> : 'Confirm transfer'}
+            {submitting ? <span className="spinner sm" /> : 'Submit request'}
           </button>
         </div>
       </form>

@@ -237,6 +237,12 @@ section.card { padding: 4px 0 0; overflow: hidden; }
 .pill-active { background: var(--accent-soft); color: var(--accent); }
 .pill-done { background: #eceee8; color: var(--text-2); }
 .pill-off { background: var(--danger-soft); color: var(--neg); }
+.pill-requested { background: var(--warn-soft); color: var(--warn); }
+.pill-approved { background: #e2eef4; color: #1f5a73; }
+.pill-received { background: #e3f1e5; color: var(--pos); }
+.pill-rejected { background: var(--danger-soft); color: var(--neg); }
+.pill-cancelled { background: #eceee8; color: var(--text-2); }
+.row-actions { display: flex; gap: 6px; justify-content: flex-end; white-space: nowrap; }
 .role-badge {
   padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
 }

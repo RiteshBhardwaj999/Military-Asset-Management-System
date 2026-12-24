@@ -15,6 +15,7 @@ const paths = {
   arrowOut: 'M5 12h14m0 0l-6-6m6 6l-6 6',
   refresh: 'M4 4v6h6M20 20v-6h-6M5.5 15a7 7 0 0012 2.5L20 14M4 10l2.5-3.5A7 7 0 0118.5 9',
   chevron: 'M9 18l6-6-6-6',
+  key: 'M21 2l-2 2m-7.61 7.61a5.5 5.5 0 11-7.778 7.778 5.5 5.5 0 017.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4',
 };
 
 export default function Icon({ name, size = 18, className = '' }) {

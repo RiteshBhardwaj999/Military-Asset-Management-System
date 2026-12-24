@@ -42,4 +42,9 @@ public final class AuthDtos {
 
     public record UpdateUserStatusRequest(@NotNull Boolean active) {
     }
+
+    public record ChangePasswordRequest(
+            @NotBlank String currentPassword,
+            @NotBlank @Size(min = 8, max = 100) String newPassword) {
+    }
 }

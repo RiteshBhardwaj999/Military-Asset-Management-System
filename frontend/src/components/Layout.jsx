@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ROLE_LABELS, useAuth } from '../auth';
 import Icon from './Icons';
+import ChangePasswordModal from './ChangePasswordModal';
 
 const NAV = [
   { to: '/dashboard', label: 'Dashboard', icon: 'dashboard', module: 'dashboard' },
@@ -15,6 +16,7 @@ const NAV = [
 export default function Layout() {
   const { user, logout, can } = useAuth();
   const [open, setOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const location = useLocation();
 
   useEffect(() => setOpen(false), [location.pathname]);
@@ -57,6 +59,14 @@ export default function Layout() {
               {user.baseName ? ` · ${user.baseName}` : ' · All bases'}
             </div>
           </div>
+          <button
+            className="icon-btn"
+            onClick={() => setChangingPassword(true)}
+            title="Change password"
+            aria-label="Change password"
+          >
+            <Icon name="key" />
+          </button>
           <button className="icon-btn" onClick={logout} title="Sign out" aria-label="Sign out">
             <Icon name="logout" />
           </button>
@@ -77,6 +87,8 @@ export default function Layout() {
           <Outlet />
         </main>
       </div>
+
+      {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
     </div>
   );
 }

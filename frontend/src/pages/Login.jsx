@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import { homeFor, useAuth } from '../auth';
 import Icon from '../components/Icons';
 
-// Demo accounts created by the backend seeder (APP_SEED_DEMO_DATA=true). Remove for production.
+// Demo accounts created by the backend seeder (APP_SEED_DEMO_DATA=true).
+// Hidden by default in production; set VITE_SHOW_DEMO_LOGIN=true to display.
+const SHOW_DEMO = import.meta.env.VITE_SHOW_DEMO_LOGIN === 'true';
 const DEMO = [
   { username: 'admin', password: 'Admin@123', label: 'Admin', note: 'All bases' },
   { username: 'commander.alpha', password: 'Commander@123', label: 'Base Commander', note: 'Fort Alpha' },
@@ -62,18 +64,20 @@ export default function Login() {
             {busy ? <span className="spinner sm" /> : 'Sign in'}
           </button>
 
-          <div className="demo">
-            <div className="demo-title">Demo accounts</div>
-            <div className="demo-grid">
-              {DEMO.map((d) => (
-                <button type="button" key={d.username} className="demo-btn" disabled={busy}
-                  onClick={() => doLogin(d.username, d.password)}>
-                  <strong>{d.label}</strong>
-                  <span>{d.note}</span>
-                </button>
-              ))}
+          {SHOW_DEMO && (
+            <div className="demo">
+              <div className="demo-title">Demo accounts</div>
+              <div className="demo-grid">
+                {DEMO.map((d) => (
+                  <button type="button" key={d.username} className="demo-btn" disabled={busy}
+                    onClick={() => doLogin(d.username, d.password)}>
+                    <strong>{d.label}</strong>
+                    <span>{d.note}</span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </form>
       </div>
     </div>

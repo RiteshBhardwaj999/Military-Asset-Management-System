@@ -63,15 +63,16 @@ public class DashboardService {
         Period p = period(startDate, endDate);
         Long scopedBase = guard.scopeBase(baseId);
 
+        Figures totals = inventory.figuresByEquipment(scopedBase, equipmentTypeId, p.start, p.end)
+                .values().stream()
+                .reduce(InventoryService.ZERO, InventoryService::add);
+
         List<PurchaseDto> purchaseList = purchases.search(p.start, p.end, scopedBase, equipmentTypeId);
         List<TransferDto> in = transfers.search(p.start, p.end, scopedBase, equipmentTypeId, TransferService.Direction.IN);
         List<TransferDto> out = transfers.search(p.start, p.end, scopedBase, equipmentTypeId, TransferService.Direction.OUT);
 
-        long pTotal = purchaseList.stream().mapToLong(PurchaseDto::quantity).sum();
-        long inTotal = in.stream().mapToLong(TransferDto::quantity).sum();
-        long outTotal = out.stream().mapToLong(TransferDto::quantity).sum();
-        return new NetMovementDetail(p.start, p.end, pTotal, inTotal, outTotal, pTotal + inTotal - outTotal,
-                purchaseList, in, out);
+        return new NetMovementDetail(p.start, p.end, totals.purchases(), totals.transferIn(), totals.transferOut(),
+                totals.netMovement(), purchaseList, in, out);
     }
 
     private record Period(LocalDate start, LocalDate end) {

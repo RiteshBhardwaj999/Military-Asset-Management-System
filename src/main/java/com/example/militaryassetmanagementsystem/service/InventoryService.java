@@ -1,6 +1,7 @@
 package com.example.militaryassetmanagementsystem.service;
 
 import com.example.militaryassetmanagementsystem.domain.Assignment;
+import com.example.militaryassetmanagementsystem.domain.Transfer;
 import com.example.militaryassetmanagementsystem.dto.DashboardDtos.Figures;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
@@ -34,8 +35,8 @@ public class InventoryService {
     /** A movement source: entity, its date column, its base column and an optional extra condition. */
     private enum Metric {
         PURCHASES("Purchase", "purchaseDate", "base"),
-        TRANSFER_IN("Transfer", "transferDate", "toBase"),
-        TRANSFER_OUT("Transfer", "transferDate", "fromBase"),
+        TRANSFER_IN("Transfer", "receivedDate", "toBase"),
+        TRANSFER_OUT("Transfer", "approvedDate", "fromBase"),
         ASSIGNED("Assignment", "assignedDate", "base"),
         RETURNED("Assignment", "returnedDate", "base"),
         EXPENDED("Expenditure", "expendedDate", "base");
@@ -121,6 +122,10 @@ public class InventoryService {
         if (baseId != null) f.and("x." + m.baseField + ".id = :baseId", "baseId", baseId);
         if (equipmentTypeId != null) f.and("x.equipmentType.id = :eq", "eq", equipmentTypeId);
         if (m == Metric.RETURNED) f.and("x.status = :status", "status", Assignment.Status.RETURNED);
+        if (m == Metric.TRANSFER_IN) f.and("x.status = :tStatus", "tStatus", Transfer.Status.RECEIVED);
+        if (m == Metric.TRANSFER_OUT) {
+            f.and("x.status in (:tStatuses)", "tStatuses", List.of(Transfer.Status.APPROVED, Transfer.Status.RECEIVED));
+        }
         f.groupBy("x.equipmentType.id");
 
         Map<Long, Long> out = new HashMap<>();

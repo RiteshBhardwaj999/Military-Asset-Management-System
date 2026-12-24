@@ -15,6 +15,7 @@ public record CurrentUser(Long id, String username, String fullName, Role role, 
     public static final String CLAIM_ROLE = "role";
     public static final String CLAIM_BASE = "baseId";
     public static final String CLAIM_NAME = "name";
+    public static final String CLAIM_TV = "tv";
 
     public boolean isAdmin() {
         return role == Role.ADMIN;

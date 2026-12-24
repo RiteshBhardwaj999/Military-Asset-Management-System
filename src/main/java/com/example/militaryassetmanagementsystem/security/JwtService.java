@@ -36,7 +36,8 @@ public class JwtService {
                 .subject(user.getUsername())
                 .claim(CurrentUser.CLAIM_UID, user.getId())
                 .claim(CurrentUser.CLAIM_ROLE, user.getRole().name())
-                .claim(CurrentUser.CLAIM_NAME, user.getFullName());
+                .claim(CurrentUser.CLAIM_NAME, user.getFullName())
+                .claim(CurrentUser.CLAIM_TV, user.getTokenVersion());
         if (user.getBase() != null) {
             claims.claim(CurrentUser.CLAIM_BASE, user.getBase().getId());
         }

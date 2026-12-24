@@ -62,6 +62,23 @@ public class UserService {
         return users.findById(id).map(UserDto::from).orElseThrow(() -> ApiException.notFound("User", id));
     }
 
+    @Transactional
+    public LoginResponse changePassword(ChangePasswordRequest req) {
+        Long id = CurrentUser.require().id();
+        AppUser user = users.findById(id).orElseThrow(() -> ApiException.notFound("User", id));
+        if (!passwordEncoder.matches(req.currentPassword(), user.getPasswordHash())) {
+            throw ApiException.badRequest("Current password is incorrect");
+        }
+        if (req.currentPassword().equals(req.newPassword())) {
+            throw ApiException.badRequest("New password must be different from the current password");
+        }
+        user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        user.bumpTokenVersion();
+        audit.record("PASSWORD_CHANGED", "User", user.getId(), details("username", user.getUsername()));
+        JwtService.IssuedToken token = jwtService.issue(user);
+        return new LoginResponse(token.value(), token.expiresAt(), UserDto.from(user));
+    }
+
     @Transactional(readOnly = true)
     public List<UserDto> list() {
         return users.findAll(Sort.by("username")).stream().map(UserDto::from).toList();
@@ -91,6 +108,9 @@ public class UserService {
             throw ApiException.badRequest("You cannot deactivate your own account");
         }
         u.setActive(active);
+        if (!active) {
+            u.bumpTokenVersion();
+        }
         audit.record(active ? "USER_ACTIVATED" : "USER_DEACTIVATED", "User", u.getId(),
                 details("username", u.getUsername()));
         return UserDto.from(u);

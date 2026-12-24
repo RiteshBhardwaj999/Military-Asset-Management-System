@@ -3,6 +3,7 @@ package com.example.militaryassetmanagementsystem.security;
 import com.example.militaryassetmanagementsystem.audit.AuditRequestFilter;
 import com.example.militaryassetmanagementsystem.audit.AuditService;
 import com.example.militaryassetmanagementsystem.config.AppProperties;
+import com.example.militaryassetmanagementsystem.repository.AppUserRepository;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -55,7 +56,7 @@ public class SecurityConfig {
     private static final String LOGISTICS = "LOGISTICS_OFFICER";
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, AuditService auditService) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, AuditService auditService, AppUserRepository users) throws Exception {
         http
                 .csrf(csrf -> csrf.disable()) // stateless bearer-token API, no cookies -> CSRF not applicable
                 .cors(cors -> {
@@ -73,8 +74,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(rs -> rs.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))
-                // audit filter sits inside the chain so it sees the authenticated user and 401/403 outcomes
-                .addFilterAfter(new AuditRequestFilter(auditService), BearerTokenAuthenticationFilter.class);
+                // check revocation and audit inside the chain so both see the authenticated user and 401/403 outcomes
+                .addFilterAfter(new TokenRevocationFilter(users), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new AuditRequestFilter(auditService), TokenRevocationFilter.class);
         return http.build();
     }
 

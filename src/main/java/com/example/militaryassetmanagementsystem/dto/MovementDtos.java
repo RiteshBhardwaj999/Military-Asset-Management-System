@@ -52,16 +52,30 @@ public final class MovementDtos {
             @Size(max = 500) String remarks) {
     }
 
+    public record TransferDateRequest(LocalDate date) {
+    }
+
+    public record TransferReasonRequest(@Size(max = 300) String reason) {
+    }
+
     public record TransferDto(Long id, Long fromBaseId, String fromBaseName, Long toBaseId, String toBaseName,
                               Long equipmentTypeId, String equipmentName, EquipmentCategory category, String unit,
                               int quantity, LocalDate transferDate, String referenceNo, String remarks,
-                              String createdBy, Instant createdAt) {
+                              Transfer.Status status,
+                              String createdBy, Instant createdAt,
+                              String approvedBy, Instant approvedAt, LocalDate approvedDate,
+                              String receivedBy, Instant receivedAt, LocalDate receivedDate,
+                              String rejectionReason) {
         public static TransferDto from(Transfer t) {
             return new TransferDto(t.getId(), t.getFromBase().getId(), t.getFromBase().getName(),
                     t.getToBase().getId(), t.getToBase().getName(), t.getEquipmentType().getId(),
                     t.getEquipmentType().getName(), t.getEquipmentType().getCategory(), t.getEquipmentType().getUnit(),
                     t.getQuantity(), t.getTransferDate(), t.getReferenceNo(), t.getRemarks(),
-                    t.getCreatedBy().getUsername(), t.getCreatedAt());
+                    t.getStatus(),
+                    t.getCreatedBy().getUsername(), t.getCreatedAt(),
+                    t.getApprovedBy() == null ? null : t.getApprovedBy().getUsername(), t.getApprovedAt(), t.getApprovedDate(),
+                    t.getReceivedBy() == null ? null : t.getReceivedBy().getUsername(), t.getReceivedAt(), t.getReceivedDate(),
+                    t.getRejectionReason());
         }
     }
 

@@ -1,6 +1,6 @@
 // Thin fetch wrapper: attaches the JWT, parses ProblemDetail errors, and signs out on 401.
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const TOKEN_KEY = 'mams.token';
 
 export const tokenStore = {
